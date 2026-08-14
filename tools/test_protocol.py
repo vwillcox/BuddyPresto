@@ -472,14 +472,112 @@ def test_ui():
         shutil.rmtree(tmp)
 
 
+def test_moods():
+    """The new animations are driven by real signals, so the wiring from
+    signal to mood is what's worth testing."""
+    print("mood triggers")
+    micropython_shims()
+    from buddy import state as st
+
+    tmp = tempfile.mkdtemp()
+    try:
+        app = make_app(tmp)
+        app.bridge.send = lambda obj: True      # pretend the desktop is there
+
+        app.handle({"total": 1, "running": 1, "msg": "go"})
+        check("running means busy", app.state.mood() == st.BUSY)
+
+        app.handle({"total": 4, "running": 3})
+        check("three at once is juggling", app.state.mood() == st.JUGGLE)
+
+        app.handle({"evt": "turn", "role": "assistant", "content": []})
+        check("a turn makes it think", app.state.mood() == st.THINK)
+        check("turns are still counted", app.turns == 1)
+
+        # Tokens: the first sighting latches, so it takes two heartbeats
+        # before any delta exists to react to.
+        app.handle({"running": 1, "tokens": 100_000})
+        app.handle({"running": 1, "tokens": 100_500})
+        check("a small delta is not a meal", app.state.mood() != st.MUNCH)
+        app.handle({"running": 1, "tokens": 140_000})
+        check("a big delta is", app.state.mood() == st.MUNCH)
+
+        # A second helping straight away is refused. Checked on the
+        # limiter itself: the mood can't be cleared to observe it, because
+        # a lower-ranked flash won't displace the one already playing.
+        armed_at = app._last_munch
+        app.handle({"running": 1, "tokens": 190_000})
+        check("munching is rate limited", app._last_munch == armed_at)
+
+        app.handle({"running": 1, "prompt": {"id": "req_9", "tool": "Bash",
+                                             "hint": "rm"}})
+        app.answer("deny")
+        check("denying makes it sulk", app.state.mood() == st.SULK)
+        check("the denial was recorded", app.store.data["denials"] == 1)
+
+        # Ranking: a turn landing mid-celebration must not stomp on it.
+        app.state.flash(st.CELEBRATE)
+        accepted = app.state.flash(st.THINK)
+        check("think loses to celebrate", not accepted)
+        check("celebrate survives", app.state.mood() == st.CELEBRATE)
+        check("celebrate can be replaced by itself",
+              app.state.flash(st.CELEBRATE))
+
+        # A prompt still outranks every one-shot.
+        app.handle({"running": 1, "prompt": {"id": "req_10", "tool": "Write",
+                                             "hint": "main.py"}})
+        check("a prompt beats a celebration", app.state.mood() == st.ATTENTION)
+    finally:
+        shutil.rmtree(tmp)
+
+
+def test_about():
+    print("about page")
+    micropython_shims()
+    from buddy.theme import Pens
+    from buddy.typo import Type
+    from buddy.ui import ABOUT, GUIDE, HELP, UI
+
+    tmp = tempfile.mkdtemp()
+    try:
+        app = make_app(tmp)
+        d = StubDisplay()
+        ui = UI(d, Pens(d), Type(d), 480, 480)
+        ui.screen = ABOUT
+        app.state.apply_snapshot({"total": 1, "running": 0})
+
+        check("every mood in the guide is a real one",
+              all(mood in _ALL_MOODS for mood, _l, _m in GUIDE),
+              [m for m, _l, _d in GUIDE if m not in _ALL_MOODS])
+
+        pages = (len(GUIDE) + len(HELP) + ui.ABOUT_ROWS - 1) // ui.ABOUT_ROWS
+        seen = set()
+        for _ in range(pages * 2):
+            d.calls = 0
+            check_draw = ui.render(app)
+            seen.add(ui.about_page % pages)
+            if not check_draw or not d.calls:
+                check("about page draws", False)
+                break
+            ui.press(240, 240)
+            ui.release(240, 240, app)
+        check("tapping walks every page", len(seen) == pages, seen)
+        check("the page wraps rather than running off the end",
+              ui.about_page % pages in range(pages))
+
+        # It animates, so it must never be skipped as unchanged.
+        ui.about_page = 0
+        check("about is never skipped", ui.render(app) and ui.render(app))
+    finally:
+        shutil.rmtree(tmp)
+
+
 def test_render():
     print("UI rendering")
     micropython_shims()
-    from buddy.state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE,
-                             SLEEP)
     from buddy.theme import Pens
     from buddy.typo import Type
-    from buddy.ui import HOME, LOG, STATS, UI
+    from buddy.ui import ABOUT, HOME, LOG, STATS, UI
 
     tmp = tempfile.mkdtemp()
     try:
@@ -492,10 +590,9 @@ def test_render():
                  "entries": ["10:42 git push", "10:41 yarn test"],
                  "tokens_today": 31200})
             drew_all = True
-            for screen in (HOME, LOG, STATS):
+            for screen in (HOME, LOG, STATS, ABOUT):
                 ui.screen = screen
-                for mood in (SLEEP, IDLE, BUSY, ATTENTION, CELEBRATE, HEART,
-                             DIZZY):
+                for mood in _ALL_MOODS:
                     app.state.flash(mood)
                     ui.invalidate()
                     d.calls = 0
@@ -681,9 +778,13 @@ def test_fit():
               "%r vs %r" % (got, expect))
 
 
+_ALL_MOODS = (state.SLEEP, state.IDLE, state.BUSY, state.JUGGLE,
+              state.ATTENTION, state.CELEBRATE, state.HEART, state.DIZZY,
+              state.THINK, state.MUNCH, state.WAVE, state.SULK)
+
 for test in (test_line_reader, test_encoding, test_sanitising, test_state,
-             test_store, test_xfer, test_ui, test_render, test_repaint,
-             test_fit, test_fit_proportional):
+             test_store, test_xfer, test_ui, test_moods, test_about,
+             test_render, test_repaint, test_fit, test_fit_proportional):
     test()
 
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))

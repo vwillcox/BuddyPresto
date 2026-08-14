@@ -49,6 +49,18 @@ NUM_LEDS = 7
 CELEBRATE_MS = 4000
 HEART_MS = 2500
 DIZZY_MS = 2500
+THINK_MS = 1600
+MUNCH_MS = 2200
+WAVE_MS = 2600
+SULK_MS = 3000
+
+# Sessions running at once before "busy" becomes "swamped".
+JUGGLE_AT = 3
+# Output tokens in one heartbeat worth reacting to, and how often the pet
+# is allowed to react — the desktop sends a count every 10s and a pet that
+# chews continuously is just noise.
+MUNCH_TOKENS = 1500
+MUNCH_EVERY_MS = 25_000
 # Answering a prompt this fast earns a heart.
 SNAPPY_REPLY_S = 20
 

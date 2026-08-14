@@ -8,7 +8,8 @@
 import math
 
 from . import theme
-from .state import ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, SLEEP
+from .state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, JUGGLE,
+                    MUNCH, SLEEP, SULK, THINK, WAVE)
 
 
 def draw(d, pens, mood, t, cx, cy, r, tier=2):
@@ -26,16 +27,27 @@ def draw(d, pens, mood, t, cx, cy, r, tier=2):
         _sparkles(d, pens, cx, by, r, t)
     if mood == DIZZY:
         _orbit_stars(d, pens, bx, by - int(r * 1.2), r, t)
+    if mood == JUGGLE:
+        _juggle(d, pens, bx, by, r, t, near=False)
+    if mood == SULK:
+        _huff(d, pens, bx, by, r, t)
 
     _antennae(d, pens, bx, by, body_r, mood, t)
     _body(d, pens, bx, by, body_r, mood)
     _face(d, pens, bx, by, body_r, mood, t, tier)
+
+    if mood == JUGGLE:
+        _juggle(d, pens, bx, by, r, t, near=True)
 
     if mood == ATTENTION:
         _bang(d, pens, bx, by - int(r * 1.65), r)
     elif mood == HEART:
         _heart(d, pens, bx, by - int(r * 1.5) - int(math.sin(t * 3) * r * 0.08),
                int(r * 0.42), theme.PINK)
+    elif mood == THINK:
+        _thought(d, pens, bx + int(r * 0.9), by - int(r * 1.3), r, t)
+    elif mood == WAVE:
+        _hand(d, pens, bx + int(r * 1.05), by - int(r * 0.2), r, t)
 
 
 # --- posture --------------------------------------------------------------
@@ -46,7 +58,23 @@ def _posture(mood, t):
     if mood == SLEEP:
         return math.sin(t * 0.9) * 0.06, 0.0, 0.0
     if mood == IDLE:
+        # Every ~11s the idle bob turns into a stretch, so a pet left alone
+        # on the desk isn't doing exactly one thing forever.
+        if _stretching(t):
+            ease = math.sin((t % 11.0 - 8.0) / 2.0 * math.pi)
+            return -ease * 0.16, 0.0, -ease * 0.25
         return math.sin(t * 1.8) * 0.05, 0.0, 0.0
+    if mood == JUGGLE:
+        return math.sin(t * 7.0) * 0.05, math.sin(t * 3.5) * 0.07, 0.3
+    if mood == THINK:
+        return math.sin(t * 2.4) * 0.04, 0.0, 0.0
+    if mood == MUNCH:
+        return abs(math.sin(t * 7.0)) * 0.05, 0.0, abs(math.sin(t * 7.0)) * 0.5
+    if mood == WAVE:
+        return math.sin(t * 4.0) * 0.08, 0.03, 0.15
+    if mood == SULK:
+        # Sags, and turns its back on you a little.
+        return 0.06, -0.10, 0.35
     if mood == BUSY:
         return math.sin(t * 5.0) * 0.07, 0.0, abs(math.sin(t * 5.0)) * 0.4
     if mood == ATTENTION:
@@ -90,16 +118,26 @@ def _blob(d, cx, cy, r):
 
 
 def _antennae(d, pens, cx, cy, r, mood, t):
-    sway = math.sin(t * (4.0 if mood in (BUSY, ATTENTION) else 1.4)) * r * 0.14
+    sway = math.sin(t * (4.0 if mood in (BUSY, ATTENTION, JUGGLE) else 1.4)) * r * 0.14
     pens.set(theme.CORAL_DARK if mood == SLEEP else theme.CORAL)
     for side in (-1, 1):
         x0 = int(cx + side * r * 0.42)
         y0 = int(cy - r * 0.82)
-        x1 = int(x0 + side * r * 0.30 + sway)
-        y1 = int(cy - r * 1.42)
+        if mood == SULK:
+            # Wilted: out and down rather than up. Half the sulk is here.
+            x1 = int(x0 + side * r * 0.55)
+            y1 = int(cy - r * 0.62)
+        else:
+            x1 = int(x0 + side * r * 0.30 + sway)
+            y1 = int(cy - r * 1.42)
         d.line(x0, y0, x1, y1)
         d.line(x0 + side, y0, x1 + side, y1)  # 2px stroke
         d.circle(x1, y1, max(2, int(r * 0.11)))
+
+
+def _stretching(t):
+    """The idle stretch: a two-second arc every eleven seconds."""
+    return 8.0 <= (t % 11.0) < 10.0
 
 
 def _face(d, pens, cx, cy, r, mood, t, tier):
@@ -107,8 +145,13 @@ def _face(d, pens, cx, cy, r, mood, t, tier):
     eye_y = int(cy - r * 0.06)
     eye_r = max(3, int(r * 0.20))
 
-    if mood in (SLEEP, HEART) or _blinking(mood, t):
-        _closed_eyes(d, pens, cx, eye_y, eye_dx, eye_r, happy=(mood == HEART))
+    shut = (mood in (SLEEP, HEART, MUNCH, SULK)
+            or (mood == IDLE and _stretching(t))
+            or _blinking(mood, t))
+    if shut:
+        _closed_eyes(d, pens, cx, eye_y, eye_dx, eye_r,
+                     happy=(mood in (HEART, MUNCH)),
+                     sad=(mood == SULK))
     elif mood == DIZZY:
         for side in (-1, 1):
             _cross(d, pens, cx + side * eye_dx, eye_y, eye_r)
@@ -154,7 +197,7 @@ def _gaze(mood, t):
     return 0.0, 0.0
 
 
-def _closed_eyes(d, pens, cx, y, dx, r, happy=False):
+def _closed_eyes(d, pens, cx, y, dx, r, happy=False, sad=False):
     pens.set(theme.BG)
     for side in (-1, 1):
         ex = int(cx + side * dx)
@@ -164,6 +207,11 @@ def _closed_eyes(d, pens, cx, y, dx, r, happy=False):
             d.line(ex - r, y + r // 2 + 1, ex, y - r // 2 + 1)
             d.line(ex, y - r // 2, ex + r, y + r // 2)
             d.line(ex, y - r // 2 + 1, ex + r, y + r // 2 + 1)
+        elif sad:
+            # Lids angled down and away, the classic sulk.
+            outer, inner = ex - side * r, ex + side * r
+            d.line(outer, y - r // 2, inner, y + r // 3)
+            d.line(outer, y - r // 2 + 1, inner, y + r // 3 + 1)
         else:
             d.rectangle(ex - r, y - 1, r * 2, max(2, r // 3))
 
@@ -179,6 +227,22 @@ def _cross(d, pens, cx, cy, r):
 def _mouth(d, pens, cx, y, r, mood, tier, t):
     pens.set(theme.BG)
     w = int(r * 0.34)
+    if mood == MUNCH:
+        # Chewing: the mouth opens and shuts on a fast cycle.
+        h = max(2, int(r * 0.20 * (0.35 + 0.65 * abs(math.sin(t * 7.0)))))
+        d.rectangle(int(cx - w), int(y - h // 2), int(w * 2), h)
+        d.circle(int(cx), int(y + h // 2), max(2, w // 2))
+        return
+    if mood == IDLE and _stretching(t):
+        # Yawn: a big round O for the length of the stretch.
+        d.circle(int(cx), int(y + r * 0.05), max(3, int(r * 0.22)))
+        return
+    if mood == SULK:
+        # A flat, unimpressed line, tilted down.
+        d.line(int(cx - w), int(y - r * 0.04), int(cx + w), int(y + r * 0.06))
+        d.line(int(cx - w), int(y - r * 0.04) + 1,
+               int(cx + w), int(y + r * 0.06) + 1)
+        return
     if mood == CELEBRATE or mood == ATTENTION:
         # An open mouth: a filled round-bottomed shape.
         h = int(r * 0.26 * (1.4 if mood == CELEBRATE else 1.0))
@@ -239,6 +303,63 @@ def _orbit_stars(d, pens, cx, cy, r, t):
         y = int(cy + math.sin(angle) * r * 0.22)
         pens.set(theme.CREAM)
         d.circle(x, y, max(2, int(r * 0.08)))
+
+
+def _juggle(d, pens, cx, cy, r, t, near):
+    """Three sessions in flight at once.
+
+    They orbit the body rather than arcing over the head: at the size the
+    buddy is drawn there isn't room above it — an overhead arc collides
+    with the antennae or clips into the header. Called twice, once before
+    the body and once after, so the orbit passes behind and in front and
+    actually reads as an orbit.
+    """
+    colours = (theme.CYAN, theme.AMBER, theme.PINK)
+    for i in range(3):
+        angle = (t * 1.8 + i / 3.0) * 2 * math.pi
+        if (math.sin(angle) > 0) != near:
+            continue
+        x = int(cx + math.cos(angle) * r * 1.45)
+        y = int(cy + math.sin(angle) * r * 0.95)
+        pens.set(colours[i] if near else theme.mix(theme.BG, colours[i], 0.5))
+        d.circle(x, y, max(2, int(r * (0.16 if near else 0.11))))
+
+
+def _thought(d, pens, cx, cy, r, t):
+    """Three dots trailing up, growing as they go."""
+    pens.set(theme.CREAM)
+    for i in range(3):
+        rise = (t * 1.4 + i * 0.33) % 1.0
+        x = int(cx + i * r * 0.22)
+        y = int(cy - rise * r * 0.5 - i * r * 0.28)
+        size = max(1, int(r * (0.05 + 0.05 * i)))
+        d.circle(x, y, size)
+
+
+def _hand(d, pens, cx, cy, r, t):
+    """A paw on the end of an arm, waving hello.
+
+    Drawn in the darker coral: an arm the same colour as the body is
+    invisible for the half of its swing that overlaps the silhouette.
+    """
+    swing = math.sin(t * 7.0)
+    sx, sy = int(cx - r * 0.55), int(cy)           # shoulder, on the body edge
+    hx = int(cx + r * 0.30 + swing * r * 0.30)     # paw, clear of the body
+    hy = int(cy - r * 0.55 - abs(swing) * r * 0.15)
+    pens.set(theme.CORAL_DARK)
+    for off in (-1, 0, 1):                          # a 3px arm
+        d.line(sx, sy + off, hx, hy + off)
+    d.circle(hx, hy, max(3, int(r * 0.18)))
+
+
+def _huff(d, pens, cx, cy, r, t):
+    """Two puffs of breath — 'hmph' — drifting away from the sulk."""
+    for i in range(2):
+        drift = (t * 0.9 + i * 0.5) % 1.0
+        pens.set(theme.mix(theme.BG, theme.MUTED, 0.9 - drift * 0.7))
+        x = int(cx + r * (0.95 + drift * 0.75))
+        y = int(cy + r * (0.15 - drift * 0.5))
+        d.circle(x, y, max(2, int(r * (0.18 - drift * 0.08))))
 
 
 def _bang(d, pens, cx, cy, r):

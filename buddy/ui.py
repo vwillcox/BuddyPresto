@@ -7,12 +7,41 @@
 import time
 
 from . import art, theme
-from .state import ATTENTION, SLEEP
+from .config import TOKENS_PER_LEVEL
+from .state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, JUGGLE,
+                    MUNCH, SLEEP, SULK, THINK, WAVE)
 from .typo import CENTER, LEFT, RIGHT
 
-HOME, LOG, STATS = 0, 1, 2
-SCREENS = (HOME, LOG, STATS)
-NAMES = ("BUDDY", "LOG", "STATS")
+HOME, LOG, STATS, ABOUT = 0, 1, 2, 3
+SCREENS = (HOME, LOG, STATS, ABOUT)
+NAMES = ("BUDDY", "LOG", "STATS", "ABOUT")
+
+# What the pet is telling you, in the order it's worth learning.
+GUIDE = (
+    (IDLE, "IDLE", "CONNECTED, ALL QUIET"),
+    (BUSY, "BUSY", "A SESSION IS RUNNING"),
+    (JUGGLE, "JUGGLE", "THREE OR MORE AT ONCE"),
+    (THINK, "THINK", "A TURN JUST FINISHED"),
+    (MUNCH, "MUNCH", "TOKENS ARRIVED. FOOD"),
+    (ATTENTION, "ATTENTION", "A PROMPT IS BLOCKING"),
+    (HEART, "HEART", "FAST ANSWER, OR A PET"),
+    (SULK, "SULK", "YOU DENIED SOMETHING"),
+    (CELEBRATE, "LEVEL UP", "ANOTHER %dK TOKENS FED" % (TOKENS_PER_LEVEL // 1000)),
+    (WAVE, "WAVE", "THE DESKTOP IS BACK"),
+    (SLEEP, "SLEEP", "NO DESKTOP CONNECTED"),
+    (DIZZY, "DIZZY", "YOU TAPPED IT 3 TIMES"),
+)
+
+HELP = (
+    ("SWIPE", "BUDDY LOG STATS ABOUT"),
+    ("TAP THE PET", "PET IT. 3 TAPS: DIZZY"),
+    ("ALLOW / DENY", "ANSWER THE PROMPT"),
+    ("X ON A PROMPT", "DEAL WITH IT LATER"),
+    ("SWIPE FROM TOP", "SWAP TO THE DASHBOARD"),
+    ("LEVELS", "%dK OUTPUT TOKENS EACH" % (TOKENS_PER_LEVEL // 1000)),
+    ("MOOD", "HOW FAST YOU ANSWER"),
+    ("BLE LINK", "NOT ENCRYPTED"),
+)
 
 SWIPE_MIN = 30      # design units of travel before a drag counts as a swipe
 TAP_SLOP = 14
@@ -29,6 +58,7 @@ class UI:
 
         self.screen = HOME
         self.log_offset = 0
+        self.about_page = 0
         self._press_xy = None
         self._press_ms = 0
         self._consumed = False   # this gesture already fired as a swipe
@@ -139,6 +169,8 @@ class UI:
             for name in ("sound", "leds"):
                 if self._hit(name, x, y):
                     return "toggle_" + name
+        if self.screen == ABOUT and self._hit("about_next", x, y):
+            self.about_page += 1
         return None
 
     def _go(self, delta):
@@ -174,7 +206,9 @@ class UI:
         case the caller should skip its update() too."""
         d, pens, u = self.d, self.pens, self.u
 
-        animated = (self.screen == HOME or app.xfer.active
+        # The about page animates too — the mood thumbnails are the point
+        # of it, so it can't be a still picture.
+        animated = (self.screen in (HOME, ABOUT) or app.xfer.active
                     or app.prompt_active())
         if animated:
             # The buddy and the prompt move every frame; nothing to cache.
@@ -210,8 +244,10 @@ class UI:
             self._home(app)
         elif self.screen == LOG:
             self._log(app)
-        else:
+        elif self.screen == STATS:
             self._stats(app)
+        else:
+            self._about(app)
         self._dots()
         return True
 
@@ -247,11 +283,11 @@ class UI:
         d, pens, u = self.d, self.pens, self.u
         y = u(228)
         gap = u(14)
-        x0 = self.w // 2 - gap
+        x0 = self.w // 2 - gap * (len(SCREENS) - 1) // 2
         for i, _ in enumerate(SCREENS):
             pens.set(theme.CORAL if i == self.screen else theme.TRACK)
             d.circle(x0 + i * gap, y, u(3))
-        self._button("dots", 80, 216, 80, 24)
+        self._button("dots", 70, 216, 100, 24)
 
     # --- screens ----------------------------------------------------------
 
@@ -377,6 +413,44 @@ class UI:
         if len(app.state.entries) > self.LOG_ROWS:
             pens.set(theme.MUTED)
             self.t.text("SWIPE UP FOR MORE", self.w // 2, u(212), u(8), CENTER)
+
+    ABOUT_ROWS = 5
+
+    def _about(self, app):
+        """A field guide to the pet: each mood drawn with the same code
+        that draws it full size, next to what it means."""
+        d, pens, u = self.d, self.pens, self.u
+        rows = GUIDE + HELP
+        pages = (len(rows) + self.ABOUT_ROWS - 1) // self.ABOUT_ROWS
+        page = self.about_page % pages
+        window = rows[page * self.ABOUT_ROWS:(page + 1) * self.ABOUT_ROWS]
+
+        pens.set(theme.MUTED)
+        self.t.text("ABOUT", u(10), u(36), u(10), LEFT)
+        pens.set(theme.TRACK)
+        self.t.text("%d/%d" % (page + 1, pages), self.w - u(10), u(36), u(9), RIGHT)
+
+        for i, row in enumerate(window):
+            y = u(52) + i * u(31)
+            if len(row) == 3:
+                mood, label, meaning = row
+                # The real animation, drawn small. Offsetting t per row
+                # keeps them from moving in lockstep like a chorus line.
+                art.draw(d, pens, mood, app.clock_s() + i * 0.7,
+                         u(28), y + u(11), u(11), app.store.mood_tier())
+            else:
+                label, meaning = row
+                pens.set(theme.CORAL)
+                d.circle(u(28), y + u(11), u(3))
+            pens.set(theme.TITLE)
+            self.t.text(label, u(46), y + u(2), u(11), LEFT)
+            pens.set(theme.MUTED)
+            self.t.text(self.t.fit(meaning, u(9), self.w - u(52)),
+                        u(46), y + u(17), u(9), LEFT)
+
+        pens.set(theme.TRACK)
+        self.t.text("TAP FOR MORE", self.w // 2, u(216), u(8), CENTER)
+        self._button("about_next", 0, 30, 240, 180)
 
     def _stats(self, app):
         d, pens, u = self.d, self.pens, self.u

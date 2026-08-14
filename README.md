@@ -47,7 +47,8 @@ Prestos stay distinguishable).
 
 | Gesture | What it does |
 |---|---|
-| Swipe left / right | Buddy → log → stats |
+| Swipe left / right | Buddy → log → stats → about |
+| Tap the about page | Next page of the field guide |
 | Tap the pet | Pet it |
 | Tap it three times | It gets dizzy |
 | Swipe up / down on the log | Scroll |
@@ -57,15 +58,30 @@ Prestos stay distinguishable).
 
 ## Moods
 
+Every one of these is driven by something the desktop actually reports, so
+the pet is readable at a glance rather than merely animated. The **about**
+screen is the same list on the device itself, each entry drawn with the
+real animation beside it — the pet documents itself.
+
 | | |
 |---|---|
 | **sleep** | no desktop on the other end — screen dims, LEDs breathe |
-| **idle** | connected, nothing urgent |
+| **idle** | connected, nothing urgent; it stretches and yawns now and then |
 | **busy** | a session is generating; a comet runs round the LEDs |
+| **juggle** | three or more sessions at once — orbs orbit the body |
+| **think** | a turn just landed (`evt: turn`); thought dots rise |
+| **munch** | a lump of output tokens arrived. Tokens are food |
 | **attention** | a permission prompt is blocking |
 | **celebrate** | you crossed a level (50,000 output tokens each) |
 | **heart** | you answered a prompt inside 20 seconds, or petted it |
+| **sulk** | you denied something; antennae wilt, it turns away and huffs |
+| **wave** | the desktop just reconnected |
 | **dizzy** | you tapped it three times |
+
+One-shot moods are ranked, so a turn landing mid-celebration doesn't stomp
+on the level-up, and a pending prompt outranks all of them. Munching is
+rate limited — the desktop reports tokens every ten seconds and a pet that
+chews continuously is just noise.
 
 ## Running it inside the Mac status monitor
 

@@ -10,9 +10,9 @@ import gc
 import time
 
 from .bridge import Bridge
-from .config import SNAPPY_REPLY_S
+from .config import MUNCH_EVERY_MS, MUNCH_TOKENS, SNAPPY_REPLY_S
 from .protocol import ack, permission
-from .state import CELEBRATE, DIZZY, BuddyState
+from .state import CELEBRATE, DIZZY, MUNCH, SULK, THINK, WAVE, BuddyState
 from .state import HEART as MOOD_HEART
 from .store import Store
 from .xfer import Xfer
@@ -39,6 +39,7 @@ class BuddyApp:
         self._deferred_id = ""   # prompt the user chose to deal with later
         self._asleep_since = _now_ms()
         self._xfer_name = ""
+        self._last_munch = 0
 
         if self.sound:
             self.sound.enable(self.store.data["sound"])
@@ -87,14 +88,31 @@ class BuddyApp:
             return
 
         if obj.get("evt") == "turn":
+            # One completed turn. Nothing on screen used to change for
+            # these, which made the pet look asleep during a long run.
             self.turns += 1
+            self.state.flash(THINK)
             return
 
         # Anything else is a heartbeat snapshot.
         self.state.apply_snapshot(obj)
         tokens = obj.get("tokens")
         if isinstance(tokens, int):
+            before = self.store.data["tokens"]
             self.store.on_bridge_tokens(tokens)
+            self._maybe_munch(self.store.data["tokens"] - before)
+
+    def _maybe_munch(self, delta):
+        """Output tokens are what feed the pet, so a decent lump of them is
+        worth a chew. Rate-limited: the desktop reports every 10s and a pet
+        that chews non-stop is just noise."""
+        if delta < MUNCH_TOKENS:
+            return
+        now = _now_ms()
+        if self._last_munch and time.ticks_diff(now, self._last_munch) < MUNCH_EVERY_MS:
+            return
+        self._last_munch = now
+        self.state.flash(MUNCH)
 
     def _command(self, cmd, obj):
         if cmd == "status":
@@ -162,6 +180,7 @@ class BuddyApp:
             self._play("approve")
         else:
             self.store.on_denial()
+            self.state.flash(SULK)
             self._play("deny")
 
         # The desktop confirms on its next heartbeat; clear now so the
@@ -182,6 +201,7 @@ class BuddyApp:
             self._asleep_since = None
             if napped > 30:
                 self.store.on_nap(napped)
+            self.state.flash(WAVE)
             self._play("connect")
         elif not connected and self._asleep_since is None:
             self._asleep_since = _now_ms()

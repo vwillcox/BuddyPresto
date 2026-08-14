@@ -2,18 +2,47 @@
 # derived from it. No hardware imports — testable on a host.
 
 try:
-    from .config import LIVE_TIMEOUT_MS, CELEBRATE_MS, HEART_MS, DIZZY_MS
+    from .config import (CELEBRATE_MS, DIZZY_MS, HEART_MS, JUGGLE_AT,
+                         LIVE_TIMEOUT_MS, MUNCH_MS, SULK_MS, THINK_MS, WAVE_MS)
 except ImportError:
-    from config import LIVE_TIMEOUT_MS, CELEBRATE_MS, HEART_MS, DIZZY_MS
+    from config import (CELEBRATE_MS, DIZZY_MS, HEART_MS, JUGGLE_AT,
+                        LIVE_TIMEOUT_MS, MUNCH_MS, SULK_MS, THINK_MS, WAVE_MS)
 
 # Moods, in the order the pet prefers to show them.
 SLEEP = "sleep"
 IDLE = "idle"
 BUSY = "busy"
+JUGGLE = "juggle"        # several sessions running at once
 ATTENTION = "attention"
 CELEBRATE = "celebrate"
 HEART = "heart"
 DIZZY = "dizzy"
+THINK = "think"          # a turn just landed
+MUNCH = "munch"          # a big lump of output tokens arrived
+WAVE = "wave"            # the desktop just came back
+SULK = "sulk"            # you denied something
+
+FLASH_MS = {
+    CELEBRATE: CELEBRATE_MS,
+    HEART: HEART_MS,
+    DIZZY: DIZZY_MS,
+    THINK: THINK_MS,
+    MUNCH: MUNCH_MS,
+    WAVE: WAVE_MS,
+    SULK: SULK_MS,
+}
+
+# A one-shot mood only interrupts another if it ranks at least as high;
+# a "turn landed" twitch shouldn't stomp on a level-up celebration.
+FLASH_RANK = {
+    THINK: 0,
+    MUNCH: 1,
+    HEART: 2,
+    SULK: 2,
+    DIZZY: 2,
+    WAVE: 3,
+    CELEBRATE: 4,
+}
 
 MAX_ENTRIES = 8
 
@@ -103,10 +132,15 @@ class BuddyState:
         return bool(self.prompt_id)
 
     def flash(self, mood):
-        """Show a one-shot mood for a few seconds."""
-        span = {CELEBRATE: CELEBRATE_MS, HEART: HEART_MS, DIZZY: DIZZY_MS}.get(mood, 2000)
+        """Show a one-shot mood for a few seconds. Returns False if a
+        higher-ranked one is already playing and this was dropped."""
+        now = self._clock()
+        playing = self._mood if self._mood and now < self._mood_until else None
+        if playing and FLASH_RANK.get(playing, 0) > FLASH_RANK.get(mood, 0):
+            return False
         self._mood = mood
-        self._mood_until = self._clock() + span
+        self._mood_until = now + FLASH_MS.get(mood, 2000)
+        return True
 
     def mood(self):
         if not self.connected():
@@ -116,6 +150,8 @@ class BuddyState:
         if self._mood and self._clock() < self._mood_until:
             return self._mood
         self._mood = None
+        if self.running >= JUGGLE_AT:
+            return JUGGLE
         if self.running > 0:
             return BUSY
         return IDLE

@@ -3,7 +3,8 @@
 import math
 
 from .config import NUM_LEDS
-from .state import ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, SLEEP
+from .state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, JUGGLE,
+                    MUNCH, SLEEP, SULK, THINK, WAVE)
 
 
 class Lights:
@@ -36,7 +37,7 @@ class Lights:
             self._presto.set_led_rgb(i, r, g, b)
 
 
-def _wave(t, period, low=0.0, high=1.0):
+def _pulse(t, period, low=0.0, high=1.0):
     phase = (math.sin(t * 2 * math.pi / period) + 1) / 2
     return low + (high - low) * phase
 
@@ -46,12 +47,12 @@ def _solid(r, g, b):
 
 
 def _sleep(t):
-    v = _wave(t, 6.0, 0.04, 0.16)
+    v = _pulse(t, 6.0, 0.04, 0.16)
     return _solid(30 * v, 20 * v, 70 * v)
 
 
 def _idle(t):
-    v = _wave(t, 8.0, 0.12, 0.28)
+    v = _pulse(t, 8.0, 0.12, 0.28)
     return _solid(217 * v, 119 * v, 87 * v)
 
 
@@ -67,7 +68,7 @@ def _busy(t):
 
 
 def _attention(t):
-    v = _wave(t, 0.7, 0.15, 1.0)
+    v = _pulse(t, 0.7, 0.15, 1.0)
     return _solid(230 * v, 45 * v, 35 * v)
 
 
@@ -102,12 +103,59 @@ def _hsv(h, s, v):
     return int(r * 255), int(g * 255), int(b * 255)
 
 
+def _juggle(t):
+    # Three chasers instead of one, so a swamped board reads differently
+    # from a busy one out of the corner of your eye.
+    out = [(0, 0, 0)] * NUM_LEDS
+    colours = ((0, 194, 255), (255, 178, 40), (235, 96, 140))
+    for i in range(3):
+        head = int((t * 3.0 + i * NUM_LEDS / 3.0) % NUM_LEDS)
+        r, g, b = colours[i]
+        out[head] = (int(r * 0.6), int(g * 0.6), int(b * 0.6))
+    return tuple(out)
+
+
+def _think(t):
+    # A single dot travelling along the strip, like a thought crossing.
+    head = (t * 4.0) % NUM_LEDS
+    out = []
+    for i in range(NUM_LEDS):
+        v = max(0.0, 1.0 - abs(i - head) / 1.6) * 0.4
+        out.append((int(245 * v), int(238 * v), int(230 * v)))
+    return tuple(out)
+
+
+def _munch(t):
+    v = 0.5 if int(t * 7) % 2 else 0.2
+    return _solid(255 * v, 178 * v, 40 * v)
+
+
+def _hello(t):
+    # A sweep from one end to the other: hello.
+    head = (t * 5.0) % (NUM_LEDS * 1.6)
+    out = []
+    for i in range(NUM_LEDS):
+        v = max(0.0, 1.0 - abs(i - head) / 2.0) * 0.6
+        out.append((int(54 * v), int(222 * v), int(138 * v)))
+    return tuple(out)
+
+
+def _sulk(t):
+    v = _pulse(t, 3.0, 0.05, 0.18)
+    return _solid(90 * v, 90 * v, 130 * v)
+
+
 _FRAMES = {
     SLEEP: _sleep,
     IDLE: _idle,
     BUSY: _busy,
+    JUGGLE: _juggle,
     ATTENTION: _attention,
     CELEBRATE: _celebrate,
     HEART: _heart,
     DIZZY: _dizzy,
+    THINK: _think,
+    MUNCH: _munch,
+    WAVE: _hello,
+    SULK: _sulk,
 }

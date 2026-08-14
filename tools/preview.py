@@ -19,10 +19,10 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 
 from buddy import art, theme  # noqa: E402
 from buddy.state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE,  # noqa: E402
-                         SLEEP, BuddyState)
+                         JUGGLE, MUNCH, SLEEP, SULK, THINK, WAVE, BuddyState)
 from buddy.store import Store  # noqa: E402
 from buddy.typo import Type  # noqa: E402
-from buddy.ui import HOME, LOG, STATS, UI  # noqa: E402
+from buddy.ui import ABOUT, HOME, LOG, STATS, UI  # noqa: E402
 
 
 class Display:
@@ -104,9 +104,11 @@ SCENES = [
                                    "10:36 grep for handle_touch",
                                    "10:35 npm install"]}),
     scene("stats", STATS, {"total": 1, "running": 0, "tokens_today": 31200}),
+    scene("about", ABOUT, {"total": 1, "running": 0}, t=1.7),
 ]
 
-MOODS = (SLEEP, IDLE, BUSY, ATTENTION, CELEBRATE, HEART, DIZZY)
+MOODS = (SLEEP, IDLE, BUSY, JUGGLE, ATTENTION, CELEBRATE, HEART,
+         DIZZY, THINK, MUNCH, WAVE, SULK)
 
 
 def render_scene(shim_factory, sc, font):
@@ -126,13 +128,13 @@ def render_scene(shim_factory, sc, font):
 
 def render_moods(shim_factory, font):
     """One strip with the buddy in every mood."""
-    shim = shim_factory(w=480 * len(MOODS) // 2, h=240)
+    shim = shim_factory(w=200 * len(MOODS), h=240)
     d = Display(shim)
     pens = theme.Pens(d)
     pens.set(theme.BG)
     d.clear()
     typo = Type(d, font=font)
-    step = (480 * len(MOODS) // 2) // len(MOODS)
+    step = 200
     for i, mood in enumerate(MOODS):
         cx = step // 2 + i * step
         art.draw(d, pens, mood, 0.4 + i * 0.37, cx, 110, 46, tier=3)
@@ -196,7 +198,7 @@ def main():
     cols = 4
     rows = (len(frames) + cols - 1) // cols
     pad, label = 12, 22
-    sheet = Image.new("RGB", (cols * (480 + pad) + pad,
+    sheet = Image.new("RGB", (max(cols * (480 + pad) + pad, strip.width + pad * 2),
                               rows * (480 + pad + label) + pad + strip.height + pad),
                       (18, 18, 22))
     for i, (name, img) in enumerate(frames):
