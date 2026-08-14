@@ -1,0 +1,233 @@
+# The brains: owns the bridge, the state, the persisted stats and the
+# transfer receiver, and turns incoming JSON into moods and sounds.
+#
+# It deliberately owns no hardware and runs no event loop of its own — the
+# host (standalone main.py, or the MacStatP render loop) drives it
+# with tick() and hands it a UI to draw with. That's what lets the same
+# code be a whole firmware or one mode inside a bigger app.
+
+import gc
+import time
+
+from .bridge import Bridge
+from .config import SNAPPY_REPLY_S
+from .protocol import ack, permission
+from .state import CELEBRATE, DIZZY, BuddyState
+from .state import HEART as MOOD_HEART
+from .store import Store
+from .xfer import Xfer
+
+_BOOT_MS = time.ticks_ms()
+
+
+def _now_ms():
+    return time.ticks_diff(time.ticks_ms(), _BOOT_MS)
+
+
+class BuddyApp:
+    def __init__(self, lights=None, sound=None, on_pack=None):
+        self.store = Store()
+        self.state = BuddyState(_now_ms)
+        self.xfer = Xfer(on_complete=on_pack)
+        self.bridge = Bridge(self.handle)
+        self.lights = lights
+        self.sound = sound
+
+        self.time_synced = False
+        self.turns = 0
+        self._last_prompt_id = ""
+        self._deferred_id = ""   # prompt the user chose to deal with later
+        self._asleep_since = _now_ms()
+        self._xfer_name = ""
+
+        if self.sound:
+            self.sound.enable(self.store.data["sound"])
+        if self.lights:
+            self.lights.enable(self.store.data["leds"])
+
+    # --- clocks -----------------------------------------------------------
+
+    def clock_s(self):
+        """Seconds since boot as a float — drives the animations."""
+        return _now_ms() / 1000.0
+
+    def uptime_s(self):
+        return _now_ms() // 1000
+
+    # --- prompts ----------------------------------------------------------
+
+    def prompt_active(self):
+        """A prompt is waiting *and* you haven't asked to be left alone
+        about it. Deferring keeps it pending — the header goes on blinking
+        and the pet stays in its attention mood — but stops it holding the
+        screen (or, on the integrated build, the whole display) hostage."""
+        return (self.state.has_prompt()
+                and self.state.prompt_id != self._deferred_id)
+
+    def defer_prompt(self):
+        self._deferred_id = self.state.prompt_id
+
+    # --- incoming ---------------------------------------------------------
+
+    def handle(self, obj):
+        """One decoded JSON object from the desktop."""
+        cmd = obj.get("cmd")
+        if cmd:
+            reply = self.xfer.handle(cmd, obj)
+            if reply is None:
+                reply = self._command(cmd, obj)
+            if reply is not None:
+                self.bridge.send(reply)
+            if cmd == "char_begin":
+                self._xfer_name = obj.get("name") or "pack"
+            return
+
+        if "time" in obj:
+            self._set_clock(obj.get("time"))
+            return
+
+        if obj.get("evt") == "turn":
+            self.turns += 1
+            return
+
+        # Anything else is a heartbeat snapshot.
+        self.state.apply_snapshot(obj)
+        tokens = obj.get("tokens")
+        if isinstance(tokens, int):
+            self.store.on_bridge_tokens(tokens)
+
+    def _command(self, cmd, obj):
+        if cmd == "status":
+            return ack("status", data=self._status())
+        if cmd == "name":
+            return ack("name", self.store.set_name(obj.get("name")))
+        if cmd == "owner":
+            self.store.set_owner(obj.get("name"))
+            self.state.owner = self.store.data["owner"]
+            return ack("owner")
+        if cmd == "unpair":
+            # No bonds to erase: this build's BLE stack has no pairing
+            # support (see bridge.py), so there's nothing stored to forget.
+            return ack("unpair")
+        if cmd == "permission":
+            return None  # ours to send, not to receive
+        return ack(cmd, False, error="unsupported")
+
+    def _status(self):
+        gc.collect()
+        return {
+            "name": self.store.data["name"],
+            "sec": False,
+            "sys": {"up": self.uptime_s(), "heap": gc.mem_free()},
+            "stats": {
+                "appr": self.store.data["approvals"],
+                "deny": self.store.data["denials"],
+                "vel": self.store.median_velocity(),
+                "nap": self.store.data["nap"],
+                "lvl": self.store.level(),
+            },
+        }
+
+    def _set_clock(self, value):
+        if not (isinstance(value, list) and len(value) == 2):
+            return
+        try:
+            import machine
+            epoch, offset = int(value[0]), int(value[1])
+            # MicroPython on rp2 counts from 2000-01-01, the wire format
+            # from 1970-01-01.
+            base = 946684800 if time.gmtime(0)[0] == 2000 else 0
+            y, mo, d, h, mi, s, wd, _ = time.gmtime(epoch + offset - base)
+            machine.RTC().datetime((y, mo, d, wd, h, mi, s, 0))
+            self.time_synced = True
+        except Exception as e:
+            print("[app] clock:", e)
+
+    # --- outgoing ---------------------------------------------------------
+
+    def answer(self, decision):
+        """Approve ("once") or deny the pending permission prompt."""
+        request_id = self.state.prompt_id
+        if not request_id:
+            return False
+        sent = self.bridge.send(permission(request_id, decision))
+        if not sent:
+            return False
+
+        seconds = self.state.seconds_since_prompt()
+        if decision == "once":
+            self.store.on_approval(seconds)
+            if seconds <= SNAPPY_REPLY_S:
+                self.state.flash(MOOD_HEART)
+            self._play("approve")
+        else:
+            self.store.on_denial()
+            self._play("deny")
+
+        # The desktop confirms on its next heartbeat; clear now so the
+        # screen doesn't sit on a prompt that's already been answered.
+        self.state.clear_prompt()
+        self._last_prompt_id = ""
+        self._deferred_id = ""
+        return True
+
+    # --- per-frame --------------------------------------------------------
+
+    def tick(self):
+        connected = self.state.connected()
+
+        # Naps: time spent with no desktop on the other end.
+        if connected and self._asleep_since is not None:
+            napped = (_now_ms() - self._asleep_since) // 1000
+            self._asleep_since = None
+            if napped > 30:
+                self.store.on_nap(napped)
+            self._play("connect")
+        elif not connected and self._asleep_since is None:
+            self._asleep_since = _now_ms()
+
+        # A prompt we haven't seen before is worth making a noise about.
+        if self.state.prompt_id and self.state.prompt_id != self._last_prompt_id:
+            self._last_prompt_id = self.state.prompt_id
+            self._play("attention")
+        elif not self.state.prompt_id:
+            self._last_prompt_id = ""
+            self._deferred_id = ""
+
+        if self.store.poll_level_up():
+            self.state.flash(CELEBRATE)
+            self._play("levelup")
+
+        if self.lights:
+            self.lights.update(self.state.mood(), self.clock_s())
+
+    def event(self, name):
+        """Handle a UI event."""
+        if name == "approve":
+            self.answer("once")
+        elif name == "deny":
+            self.answer("deny")
+        elif name == "defer":
+            self.defer_prompt()
+        elif name == "pet":
+            self.state.flash(MOOD_HEART)
+            self._play("tap")
+        elif name == "dizzy":
+            self.state.flash(DIZZY)
+            self._play("tap")
+        elif name == "toggle_sound":
+            on = self.store.toggle("sound")
+            if self.sound:
+                self.sound.enable(on)
+            self._play("tap")
+        elif name == "toggle_leds":
+            on = self.store.toggle("leds")
+            if self.lights:
+                self.lights.enable(on)
+
+    def xfer_label(self):
+        return self._xfer_name
+
+    def _play(self, cue):
+        if self.sound:
+            self.sound.play(cue)

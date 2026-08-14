@@ -1,0 +1,9 @@
+# Scratch renders from tools/preview.py; the committed screenshot is in docs/.
+build/
+
+# Local Claude Code settings.
+.claude/
+
+__pycache__/
+*.pyc
+.DS_Store
