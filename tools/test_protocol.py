@@ -607,6 +607,27 @@ def test_level_up():
         check("it names the reward", banner[3] == "SPROUT", banner)
         check("the pet is wearing it",
               rewards.worn(app.store.level())[rewards.HEAD] == "sprout")
+
+        # The host gets told, so it can rebuild the trophy page. The
+        # snapshot has to carry everything that page draws from.
+        seen = []
+        app.on_level = lambda lvl, reward, snap: seen.append((lvl, reward, snap))
+        app.handle({"running": 1, "tokens": 110_000})     # level 2
+        app.tick()
+        check("the host is notified", len(seen) == 1, seen)
+        level, reward, snap = seen[0]
+        check("with the new level", level == 2)
+        check("and the reward", reward[3] == "BOW TIE", reward)
+        check("the snapshot has what the page needs",
+              set(snap) >= {"name", "tokens", "level", "approvals", "denials",
+                            "velocity", "nap"}, sorted(snap))
+        check("and agrees with the store", snap["tokens"] == app.store.data["tokens"])
+
+        # A hook that throws must not take the pet down with it.
+        app.on_level = lambda *a: 1 / 0
+        app.handle({"running": 1, "tokens": 160_000})
+        app.tick()
+        check("a broken hook is survivable", app.store.level() == 3)
     finally:
         shutil.rmtree(tmp)
 

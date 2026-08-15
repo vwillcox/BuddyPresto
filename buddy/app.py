@@ -27,7 +27,10 @@ def _now_ms():
 
 
 class BuddyApp:
-    def __init__(self, lights=None, sound=None, on_pack=None):
+    def __init__(self, lights=None, sound=None, on_pack=None, on_level=None):
+        # on_level(level, reward, snapshot) fires when a level is crossed,
+        # for hosts that want to do something about it.
+        self.on_level = on_level
         self.store = Store()
         self.state = BuddyState(_now_ms)
         self.xfer = Xfer(on_complete=on_pack)
@@ -225,6 +228,20 @@ class BuddyApp:
             # so you can read what you got.
             self.reward = rewards.at(self.store.level())
             self._reward_until = _now_ms() + REWARD_BANNER_MS
+            if self.on_level:
+                try:
+                    self.on_level(self.store.level(), self.reward,
+                                  self.snapshot())
+                except Exception as e:      # a host's hook is not our problem
+                    print("[app] on_level:", e)
+
+    def snapshot(self):
+        """Everything worth publishing about the pet's progress."""
+        data = self.store.data
+        return {"name": data["name"], "owner": data["owner"],
+                "tokens": data["tokens"], "level": self.store.level(),
+                "approvals": data["approvals"], "denials": data["denials"],
+                "velocity": data["velocity"], "nap": data["nap"]}
 
     def reward_banner(self):
         """The reward just unlocked, while it's still worth showing."""

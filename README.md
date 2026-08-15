@@ -160,6 +160,30 @@ board's serial port, which the MacStatP agent holds while it runs, so stop
 that first or pass `--state` a copy. `--level 24` makes numbers up if you
 only want to look at the ladder.
 
+### It rebuilds itself when you level
+
+On the integrated build you don't have to run anything: the page is
+regenerated the moment the pet levels up.
+
+The obvious approach — have the generator poll the board — can't work,
+because the MacStatP agent holds the serial port. So the announcement goes
+the other way. The pet prints one line to its stdout:
+
+```
+#B:{"level": 8, "reward": "HEADPHONES", "tokens": 400000, ...}
+```
+
+and the agent, which is *already* draining that stream for the dashboard's
+`#V:` panel tags, picks it up, saves the figures and rebuilds the page in
+the background. No polling, no second connection, and nothing contends for
+the port.
+
+The board repeats the announcement every ten minutes, so a line lost while
+the agent restarts heals itself; the agent ignores any announcement that
+says nothing new, so those repeats cost nothing. Set `BUDDY_REPO` if this
+checkout isn't the agent's neighbour, and if it's missing entirely the
+agent quietly does nothing.
+
 ## What a frame costs
 
 Only the buddy screen animates. The log and stats screens are still
