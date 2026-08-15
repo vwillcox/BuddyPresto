@@ -7,19 +7,34 @@
 
 import math
 
-from . import theme
+from . import rewards, theme
 from .state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, JUGGLE,
                     MUNCH, SLEEP, SULK, THINK, WAVE)
 
 
-def draw(d, pens, mood, t, cx, cy, r, tier=2):
-    """Draw the buddy centred on (cx, cy) with body radius r."""
+COATS = {
+    "mint": ((88, 206, 168), (46, 128, 104)),
+    "violet": ((156, 122, 232), (92, 68, 150)),
+    "gold": ((235, 190, 78), (150, 116, 36)),
+}
+
+
+def draw(d, pens, mood, t, cx, cy, r, tier=2, level=0):
+    """Draw the buddy centred on (cx, cy) with body radius r, wearing
+    whatever its level has earned."""
     bob, tilt, squash = _posture(mood, t)
     by = cy + int(bob * r)
     bx = cx + int(tilt * r)
     body_r = int(r * (1.0 - squash * 0.12))
+    kit = rewards.worn(level) if level else {}
+    coat = COATS.get(kit.get(rewards.COAT))
 
     _shadow(d, pens, cx, cy + int(r * 1.35), r, bob)
+    back = kit.get(rewards.BACK)
+    if back == "cape":
+        _cape(d, pens, bx, by, body_r, t)
+    elif back == "wings":
+        _wings(d, pens, bx, by, body_r, t)
 
     if mood == BUSY:
         _spinner(d, pens, cx, by, int(r * 1.5), t)
@@ -32,9 +47,14 @@ def draw(d, pens, mood, t, cx, cy, r, tier=2):
     if mood == SULK:
         _huff(d, pens, bx, by, r, t)
 
-    _antennae(d, pens, bx, by, body_r, mood, t)
-    _body(d, pens, bx, by, body_r, mood)
+    _antennae(d, pens, bx, by, body_r, mood, t, coat)
+    _body(d, pens, bx, by, body_r, mood, coat)
     _face(d, pens, bx, by, body_r, mood, t, tier)
+    _kit(d, pens, bx, by, body_r, kit, t)
+
+    if kit.get(rewards.PET):
+        _companion(d, pens, cx + int(r * 1.35), cy + int(r * 0.85),
+                   max(4, int(r * 0.34)), kit, mood, t)
 
     if mood == JUGGLE:
         _juggle(d, pens, bx, by, r, t, near=True)
@@ -100,8 +120,9 @@ def _shadow(d, pens, cx, cy, r, bob):
     _ellipse(d, cx, cy, rx, ry)
 
 
-def _body(d, pens, cx, cy, r, mood):
-    base = theme.CORAL_DARK if mood == SLEEP else theme.CORAL
+def _body(d, pens, cx, cy, r, mood, coat=None):
+    light, dark = coat if coat else (theme.CORAL, theme.CORAL_DARK)
+    base = dark if mood == SLEEP else light
     pens.set(base)
     _blob(d, cx, cy, r)
     # A soft highlight up and to the left gives it some volume.
@@ -117,9 +138,10 @@ def _blob(d, cx, cy, r):
     d.circle(int(cx), int(cy + lower), int(r))
 
 
-def _antennae(d, pens, cx, cy, r, mood, t):
+def _antennae(d, pens, cx, cy, r, mood, t, coat=None):
+    light, dark = coat if coat else (theme.CORAL, theme.CORAL_DARK)
     sway = math.sin(t * (4.0 if mood in (BUSY, ATTENTION, JUGGLE) else 1.4)) * r * 0.14
-    pens.set(theme.CORAL_DARK if mood == SLEEP else theme.CORAL)
+    pens.set(dark if mood == SLEEP else light)
     for side in (-1, 1):
         x0 = int(cx + side * r * 0.42)
         y0 = int(cy - r * 0.82)
@@ -267,6 +289,325 @@ def _mouth(d, pens, cx, y, r, mood, tier, t):
         y1 = int(y + lift * (1 - f1 * f1) * r * 0.16)
         d.line(x0, y0, x1, y1)
         d.line(x0, y0 + 1, x1, y1 + 1)
+
+
+# --- earned kit -----------------------------------------------------------
+
+
+def _kit(d, pens, cx, cy, r, kit, t):
+    """Everything the pet has earned, drawn over the body."""
+    neck = kit.get(rewards.NECK)
+    if neck == "bowtie":
+        _bowtie(d, pens, cx, cy + int(r * 1.02), r)
+    elif neck == "scarf":
+        _scarf(d, pens, cx, cy + int(r * 0.98), r, t)
+
+    face = kit.get(rewards.FACE)
+    if face == "glasses":
+        _glasses(d, pens, cx, cy - int(r * 0.06), r, dark=False)
+    elif face == "shades":
+        _glasses(d, pens, cx, cy - int(r * 0.06), r, dark=True)
+    elif face == "goggles":
+        _goggles(d, pens, cx, cy - int(r * 0.06), r)
+
+    if kit.get(rewards.BADGE):
+        _badge(d, pens, cx - int(r * 0.52), cy + int(r * 0.62), r)
+
+    head = kit.get(rewards.HEAD)
+    if head == "halo":
+        _halo(d, pens, cx, cy - int(r * 1.25), r, t)
+    elif head == "sprout":
+        _sprout(d, pens, cx, cy - int(r * 0.95), r)
+    elif head == "beanie":
+        _beanie(d, pens, cx, cy - int(r * 0.62), r)
+    elif head == "cans":
+        _cans(d, pens, cx, cy - int(r * 0.35), r)
+    elif head == "party":
+        _party_hat(d, pens, cx, cy - int(r * 0.78), r)
+    elif head == "crown":
+        _crown(d, pens, cx, cy - int(r * 0.82), r)
+
+
+def _bowtie(d, pens, cx, cy, r):
+    pens.set(theme.RED)
+    w, h = int(r * 0.34), int(r * 0.22)
+    d.triangle(cx, cy, cx - w, cy - h, cx - w, cy + h)
+    d.triangle(cx, cy, cx + w, cy - h, cx + w, cy + h)
+    pens.set(theme.mix(theme.RED, theme.BG, 0.35))
+    d.circle(cx, cy, max(2, int(r * 0.09)))
+
+
+def _scarf(d, pens, cx, cy, r, t):
+    pens.set(theme.CYAN)
+    d.rectangle(int(cx - r * 0.75), int(cy - r * 0.10),
+                int(r * 1.5), max(3, int(r * 0.22)))
+    # The loose end lifts as the pet bobs.
+    tail = int(math.sin(t * 2.2) * r * 0.12)
+    d.rectangle(int(cx + r * 0.42), int(cy + r * 0.08),
+                max(3, int(r * 0.20)), int(r * 0.42) + tail)
+
+
+def _glasses(d, pens, cx, cy, r, dark):
+    lens_r = int(r * 0.26)
+    dx = int(r * 0.36)
+    if dark:
+        pens.set(theme.BG)
+        for side in (-1, 1):
+            d.circle(cx + side * dx, cy, lens_r)
+        pens.set(theme.MUTED)
+        d.rectangle(cx - dx, cy - 1, dx * 2, 2)
+        return
+    pens.set(theme.CREAM)
+    for side in (-1, 1):
+        for ring in (lens_r, lens_r - 1):
+            _ring(d, cx + side * dx, cy, ring)
+    d.rectangle(cx - int(dx * 0.5), cy - 1, dx, 2)
+
+
+def _arc(d, cx, cy, radius, start, end, steps=14):
+    """An outline arc, from short chords — there's no stroke primitive."""
+    prev = None
+    for i in range(steps + 1):
+        angle = start + (end - start) * i / steps
+        point = (int(cx + math.cos(angle) * radius),
+                 int(cy + math.sin(angle) * radius))
+        if prev:
+            d.line(prev[0], prev[1], point[0], point[1])
+        prev = point
+
+
+def _ring(d, cx, cy, radius, steps=14):
+    _arc(d, cx, cy, radius, 0, 2 * math.pi, steps)
+
+
+def _sprout(d, pens, cx, cy, r):
+    pens.set(theme.GREEN)
+    d.rectangle(cx - 1, cy - int(r * 0.26), 2, int(r * 0.28))
+    for side in (-1, 1):
+        lx = int(cx + side * r * 0.16)
+        ly = int(cy - r * 0.24)
+        d.circle(lx, ly, max(2, int(r * 0.11)))
+
+
+def _dome(d, cx, cy, radius):
+    """A filled half-disc, top half only.
+
+    Not a circle with the bottom masked out: the kit is drawn over the
+    body, so masking with the background colour punches a hole through the
+    pet's face.
+    """
+    cx, cy, radius = int(cx), int(cy), int(radius)
+    for y in range(radius):
+        half = int(math.sqrt(max(0, radius * radius - y * y)))
+        if half:
+            d.rectangle(cx - half, cy - y, half * 2, 1)
+
+
+def _beanie(d, pens, cx, cy, r):
+    pens.set(theme.PURPLE)
+    _dome(d, cx, int(cy + r * 0.10), int(r * 0.72))
+    pens.set(theme.mix(theme.PURPLE, theme.CREAM, 0.3))
+    d.rectangle(int(cx - r * 0.75), int(cy + r * 0.06),
+                int(r * 1.5), max(3, int(r * 0.16)))
+    pens.set(theme.CREAM)
+    d.circle(cx, int(cy - r * 0.72), max(3, int(r * 0.14)))
+
+
+def _cans(d, pens, cx, cy, r):
+    # Band over the top only — a full ring would cut across the face.
+    pens.set(theme.MUTED)
+    band = int(r * 0.95)
+    for offset in (0, 1):
+        _arc(d, cx, cy, band - offset, math.pi, 2 * math.pi)
+    pens.set(theme.TITLE)
+    cup_w, cup_h = max(3, int(r * 0.16)), int(r * 0.44)
+    for side in (-1, 1):
+        x = int(cx + side * band) - (cup_w if side > 0 else 0)
+        d.rectangle(x, int(cy - cup_h // 2), cup_w, cup_h)
+
+
+def _party_hat(d, pens, cx, cy, r):
+    pens.set(theme.PINK)
+    d.triangle(cx, int(cy - r * 0.85), int(cx - r * 0.42), cy,
+               int(cx + r * 0.42), cy)
+    pens.set(theme.AMBER)
+    d.circle(cx, int(cy - r * 0.85), max(2, int(r * 0.11)))
+
+
+def _crown(d, pens, cx, cy, r):
+    pens.set(theme.AMBER)
+    w = int(r * 0.62)
+    base = int(r * 0.16)
+    d.rectangle(cx - w, cy - base // 2, w * 2, base)
+    for i in (-1, 0, 1):
+        px = int(cx + i * w * 0.72)
+        d.triangle(px, int(cy - r * 0.45), px - int(w * 0.3), cy,
+                   px + int(w * 0.3), cy)
+    pens.set(theme.CREAM)
+    d.circle(cx, int(cy - r * 0.45), max(2, int(r * 0.07)))
+
+
+def _goggles(d, pens, cx, cy, r):
+    lens_r = int(r * 0.27)
+    dx = int(r * 0.37)
+    pens.set(theme.CORAL_DARK)
+    d.rectangle(int(cx - r * 0.95), cy - max(2, int(r * 0.06)),
+                int(r * 1.9), max(3, int(r * 0.12)))
+    for side in (-1, 1):
+        pens.set(theme.MUTED)
+        d.circle(cx + side * dx, cy, lens_r)
+        pens.set(theme.mix(theme.CYAN, theme.BG, 0.35))
+        d.circle(cx + side * dx, cy, max(2, lens_r - 2))
+        pens.set(theme.CREAM)
+        d.circle(int(cx + side * dx - lens_r * 0.35),
+                 int(cy - lens_r * 0.35), max(1, int(lens_r * 0.22)))
+
+
+def _badge(d, pens, cx, cy, r):
+    """A little star on the chest."""
+    size = max(3, int(r * 0.17))
+    pens.set(theme.AMBER)
+    d.triangle(cx, cy - size, cx - size, cy + int(size * 0.7),
+               cx + size, cy + int(size * 0.7))
+    d.triangle(cx, cy + size, cx - size, cy - int(size * 0.7),
+               cx + size, cy - int(size * 0.7))
+
+
+def _halo(d, pens, cx, cy, r, t):
+    lift = int(math.sin(t * 1.6) * r * 0.05)
+    pens.set(theme.AMBER)
+    for ry in (int(r * 0.14), int(r * 0.14) - 1):
+        _oval(d, cx, cy + lift, int(r * 0.5), max(2, ry))
+
+
+def _oval(d, cx, cy, rx, ry, steps=18):
+    prev = None
+    for i in range(steps + 1):
+        angle = i / steps * 2 * math.pi
+        point = (int(cx + math.cos(angle) * rx), int(cy + math.sin(angle) * ry))
+        if prev:
+            d.line(prev[0], prev[1], point[0], point[1])
+        prev = point
+
+
+def _wings(d, pens, cx, cy, r, t):
+    """Drawn behind the body. They beat slowly, which is the whole point
+    of having them rather than a cape."""
+    beat = abs(math.sin(t * 2.2))
+    span = r * (1.15 + beat * 0.25)
+    pens.set(theme.CREAM)
+    for side in (-1, 1):
+        tip_x = int(cx + side * span)
+        d.triangle(int(cx + side * r * 0.35), int(cy - r * 0.35),
+                   tip_x, int(cy - r * (0.55 + beat * 0.35)),
+                   tip_x, int(cy + r * 0.55))
+    pens.set(theme.mix(theme.CREAM, theme.BORDER, 0.45))
+    for side in (-1, 1):
+        d.line(int(cx + side * r * 0.4), int(cy - r * 0.2),
+               int(cx + side * span * 0.92), int(cy + r * 0.3))
+
+
+def _cape(d, pens, cx, cy, r, t):
+    """Drawn before the body, so it hangs behind — and wider than the
+    body, or the body covers all of it."""
+    sway = int(math.sin(t * 1.8) * r * 0.2)
+    pens.set(theme.RED)
+    d.triangle(int(cx - r * 0.7), int(cy - r * 0.55),
+               int(cx - r * 1.18 + sway), int(cy + r * 1.5),
+               int(cx + r * 1.18 + sway), int(cy + r * 1.5))
+    d.triangle(int(cx - r * 0.7), int(cy - r * 0.55),
+               int(cx + r * 0.7), int(cy - r * 0.55),
+               int(cx + r * 1.18 + sway), int(cy + r * 1.5))
+    pens.set(theme.mix(theme.RED, theme.CREAM, 0.25))
+    d.rectangle(int(cx - r * 0.72), int(cy - r * 0.66),
+                int(r * 1.44), max(3, int(r * 0.16)))
+
+
+# --- the companion --------------------------------------------------------
+
+PET_COATS = {"petmint": ((88, 206, 168), (46, 128, 104))}
+
+
+def _companion(d, pens, cx, cy, r, kit, mood, t):
+    """The mini pet: an egg at first, then a hatchling, then grown.
+
+    It takes its cues from the big one — asleep when it sleeps, alert when
+    a prompt is waiting — so the pair read as one animal, not two widgets.
+    """
+    stage = kit.get(rewards.PET)
+    coat = PET_COATS.get(kit.get(rewards.PETCOAT))
+    light, dark = coat if coat else (theme.CREAM, theme.MUTED)
+
+    if stage == "egg":
+        _egg(d, pens, cx, cy, r, mood, t)
+        return
+
+    hop = 0
+    if kit.get(rewards.PETTRICK) == "pethop" and mood not in (SLEEP, SULK):
+        # Two quick hops, then a pause to look pleased with itself.
+        phase = t % 2.4
+        if phase < 0.8:
+            hop = int(abs(math.sin(phase / 0.4 * math.pi)) * r * 0.9)
+    by = cy - hop
+
+    pens.set(theme.mix(theme.BG, theme.BORDER, 0.5))
+    _ellipse(d, cx, cy + int(r * 0.95), int(r * 0.8), max(2, int(r * 0.18)))
+
+    grown = stage == "grown"
+    body_r = int(r * (1.0 if grown else 0.78))
+    if grown:
+        pens.set(dark if mood == SLEEP else light)
+        sway = math.sin(t * 2.0) * r * 0.2
+        tip = (int(cx + sway), int(by - body_r * 1.6))
+        d.line(cx, int(by - body_r * 0.7), tip[0], tip[1])
+        d.line(cx + 1, int(by - body_r * 0.7), tip[0] + 1, tip[1])
+        d.circle(tip[0], tip[1], max(2, int(r * 0.16)))
+
+    pens.set(dark if mood == SLEEP else light)
+    d.circle(cx, by, body_r)
+    d.rectangle(cx - body_r, by, body_r * 2, int(body_r * 0.4))
+    d.circle(cx, by + int(body_r * 0.4), body_r)
+
+    # Eyes: shut while the big one sleeps, wide when it's alarmed.
+    eye_dx = max(2, int(body_r * 0.38))
+    eye_y = by + int(body_r * 0.05)
+    pens.set(theme.BG)
+    if mood == SLEEP or (t % 5.0) < 0.14:
+        for side in (-1, 1):
+            d.rectangle(cx + side * eye_dx - max(1, body_r // 4), eye_y,
+                        max(2, body_r // 2), max(1, body_r // 6))
+    else:
+        wide = 1.5 if mood == ATTENTION else 1.0
+        for side in (-1, 1):
+            d.circle(cx + side * eye_dx, eye_y,
+                     max(1, int(body_r * 0.2 * wide)))
+
+    hat = kit.get(rewards.PETKIT)
+    if hat == "petbobble":
+        pens.set(theme.PURPLE)
+        _dome(d, cx, by - int(body_r * 0.55), int(body_r * 0.75))
+        pens.set(theme.CREAM)
+        d.circle(cx, by - int(body_r * 1.25), max(2, int(body_r * 0.2)))
+    elif hat == "petcrown":
+        _crown(d, pens, cx, by - int(body_r * 0.95), int(body_r * 1.1))
+
+
+def _egg(d, pens, cx, cy, r, mood, t):
+    """It rocks now and then, so you know there's something in there."""
+    rock = 0
+    if mood != SLEEP:
+        phase = t % 4.0
+        if phase < 0.9:
+            rock = int(math.sin(phase / 0.45 * math.pi) * r * 0.28)
+    pens.set(theme.mix(theme.BG, theme.BORDER, 0.5))
+    _ellipse(d, cx, cy + int(r * 0.95), int(r * 0.7), max(2, int(r * 0.16)))
+    pens.set(theme.CREAM)
+    d.circle(cx + rock, cy, int(r * 0.72))
+    d.circle(cx + rock, cy - int(r * 0.42), int(r * 0.52))
+    pens.set(theme.mix(theme.CREAM, theme.CORAL, 0.45))
+    for dx, dy in ((-0.3, 0.1), (0.28, -0.2), (0.05, 0.42)):
+        d.circle(int(cx + rock + r * dx), int(cy + r * dy),
+                 max(1, int(r * 0.12)))
 
 
 # --- props ----------------------------------------------------------------

@@ -53,6 +53,8 @@ THINK_MS = 1600
 MUNCH_MS = 2200
 WAVE_MS = 2600
 SULK_MS = 3000
+# The unlock banner outlasts the fireworks so it can be read.
+REWARD_BANNER_MS = 9000
 
 # Sessions running at once before "busy" becomes "swamped".
 JUGGLE_AT = 3

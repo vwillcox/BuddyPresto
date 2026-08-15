@@ -6,7 +6,7 @@
 
 import time
 
-from . import art, theme
+from . import art, rewards, theme
 from .config import TOKENS_PER_LEVEL
 from .state import (ATTENTION, BUSY, CELEBRATE, DIZZY, HEART, IDLE, JUGGLE,
                     MUNCH, SLEEP, SULK, THINK, WAVE)
@@ -297,8 +297,13 @@ class UI:
         mood = st.mood()
 
         art.draw(d, pens, mood, app.clock_s(), self.w // 2, u(108),
-                 u(44), app.store.mood_tier())
+                 u(44), app.store.mood_tier(), app.store.level())
         self._button("buddy", 60, 40, 120, 130)
+
+        reward = app.reward_banner()
+        if reward:
+            self._reward(reward, app)
+            return
 
         if mood == SLEEP:
             pens.set(theme.MUTED)
@@ -322,6 +327,19 @@ class UI:
             self.t.text(label, x, u(194), u(9), CENTER)
             pens.set(colour if value else theme.TRACK)
             self.t.text(str(value), x, u(204), u(14), CENTER)
+
+    def _reward(self, reward, app):
+        """Replaces the counters for a few seconds after a level-up: what
+        you just earned matters more than the session tally right then."""
+        d, pens, u = self.d, self.pens, self.u
+        level, _key, _slot, name, blurb = reward
+        pens.set(theme.AMBER)
+        self.t.text("LEVEL %d" % level, self.w // 2, u(168), u(15), CENTER)
+        pens.set(theme.TITLE)
+        self.t.text(name, self.w // 2, u(186), u(17), CENTER)
+        pens.set(theme.MUTED)
+        self.t.text(self.t.fit(blurb, u(9), self.w - u(16)),
+                    self.w // 2, u(206), u(9), CENTER)
 
     def _prompt(self, app):
         d, pens, u = self.d, self.pens, self.u
@@ -467,7 +485,9 @@ class UI:
         pens.set(theme.CORAL)
         d.rectangle(u(10), u(78), int((self.w - u(20)) * store.level_progress()), u(6))
 
+        nxt = rewards.next_reward(store.level())
         rows = (
+            ("NEXT REWARD", "%s @ LV%d" % (nxt[3], nxt[0]) if nxt else "ALL EARNED"),
             ("TOKENS TODAY", _thousands(st.tokens_today)),
             ("APPROVED / DENIED", "%d / %d" % (store.data["approvals"],
                                                store.data["denials"])),
@@ -477,7 +497,7 @@ class UI:
             ("BLE", app.bridge.name),
         )
         for i, (label, value) in enumerate(rows):
-            y = u(96) + i * u(18)
+            y = u(92) + i * u(17)
             pens.set(theme.MUTED)
             self.t.text(label, u(10), y, u(9), LEFT)
             pens.set(theme.TEXT)

@@ -113,6 +113,53 @@ One caveat worth knowing: that project overclocks the RP2350 to 264 MHz.
 The radio is driven over PIO SPI, so if BLE turns out to be flaky there,
 drop `CLOCK_HZ` in its `device/main.py` back to 200 MHz and compare.
 
+## Levels and rewards
+
+Output tokens are what feed the pet: 50,000 of them is a level. A level
+used to be a number and a firework — now each one unlocks something it
+keeps, so the thing on your desk visibly changes as it eats.
+
+| | | | |
+|---|---|---|---|
+| 1 sprout | 2 bow tie | 3 glasses | 4 beanie |
+| 5 mint coat | 6 scarf | 7 shades | 8 headphones |
+| 9 party hat | 10 violet coat | 11 cape | 12 crown |
+| 13 **an egg** | 14 star badge | 15 **it hatched** | 16 goggles |
+| 17 mini bobble | 18 gold coat | 19 **mini grew up** | 20 wings |
+| 21 mini in mint | 22 halo | 23 **mini hops** | 24 mini crown |
+
+Rewards sit in slots — head, face, neck, coat, back, badge — and the
+highest one earned in each slot is worn, so the pet accumulates a look
+rather than a pile: the halo replaces the crown, but the bow tie stays on.
+
+Halfway up, it stops collecting hats and starts raising something. **An egg
+turns up at 13**, rocking now and then; it **hatches at 15**; the hatchling
+**grows up at 19**, opening its eyes and sprouting an antenna. After that
+the levels dress and train the little one instead — a bobble hat, its own
+colour, a hop, and finally a crown of its own. The mini takes its cues from
+the big one, so it shuts its eyes when the pet sleeps and goes wide-eyed
+when a prompt is waiting.
+
+![the ladder](docs/levels.png)
+
+### The trophy page
+
+```bash
+python3 tools/level_page.py --serve   # http://localhost:8770
+python3 tools/level_page.py --open    # or just write build/buddy.html
+```
+
+Level, progress, stats and the whole ladder, earned rewards in colour and
+the rest greyed out. Every picture on it is rendered by the device's own
+drawing code and embedded in the page, so it is one self-contained file
+with nothing to fetch.
+
+`--serve` rebuilds on each load and binds to localhost only — these are
+your pet's numbers, not the internet's. Reading the live state needs the
+board's serial port, which the MacStatP agent holds while it runs, so stop
+that first or pass `--state` a copy. `--level 24` makes numbers up if you
+only want to look at the ladder.
+
 ## What a frame costs
 
 Only the buddy screen animates. The log and stats screens are still
@@ -192,6 +239,7 @@ fill the flash.
 ```
 main.py              standalone entry point: Presto + asyncio loop
 buddy/  config.py    tunables — BLE names, timings, sizes, palette knobs
+        rewards.py   the level ladder: what's earned, and which slot
         protocol.py  line framing, acks, name/path validation
         state.py     the snapshot and the mood derived from it
         store.py     persisted stats and settings (/buddy_state.json)
@@ -207,6 +255,7 @@ buddy/  config.py    tunables — BLE names, timings, sizes, palette knobs
 tools/  deploy.sh    copy to the board with mpremote
         fake_desktop.py  BLE central that impersonates the desktop app
         preview.py   render the screens to a PNG on the Mac
+        level_page.py  the trophy cabinet, as a standalone HTML file
         bench_log.py what a frame of the log screen costs, on the board
         test_protocol.py CPython tests for the hardware-free modules
 ```

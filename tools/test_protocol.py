@@ -531,6 +531,86 @@ def test_moods():
         shutil.rmtree(tmp)
 
 
+def test_rewards():
+    print("rewards")
+    from buddy import rewards
+
+    check("nothing at level 0", rewards.unlocked(0) == ())
+    check("one at level 1", len(rewards.unlocked(1)) == 1)
+    check("everything at the top",
+          len(rewards.unlocked(rewards.MAX_LEVEL)) == len(rewards.LADDER))
+
+    levels = [r[0] for r in rewards.LADDER]
+    check("levels ascend with no gaps", levels == list(range(1, len(levels) + 1)),
+          levels)
+    check("keys are unique",
+          len({r[1] for r in rewards.LADDER}) == len(rewards.LADDER))
+
+    # Highest per slot wins, and the other slots are kept — so the pet
+    # accumulates a look rather than a pile. Asserted against the ladder
+    # itself rather than named items, so adding levels can't rot it.
+    kit = rewards.worn(rewards.MAX_LEVEL)
+    highest = {}
+    for lvl, key, slot, _name, _blurb in rewards.LADDER:
+        highest[slot] = key
+    check("every slot wears its highest unlock", kit == highest,
+          {s: (kit.get(s), highest[s]) for s in highest if kit.get(s) != highest[s]})
+    check("every slot in the ladder is worn at the top",
+          set(kit) == {r[2] for r in rewards.LADDER})
+
+    mid = rewards.worn(4)
+    check("a beanie before the crown", mid[rewards.HEAD] == "beanie", mid)
+    check("no coat yet at level 4", rewards.COAT not in mid, mid)
+    check("the bow tie survives the scarf's arrival",
+          rewards.worn(5)[rewards.NECK] == "bowtie"
+          and rewards.worn(6)[rewards.NECK] == "scarf")
+
+    # The companion: absent, then an egg, then hatched, then grown.
+    check("no companion early on", rewards.PET not in rewards.worn(12))
+    check("an egg at 13", rewards.worn(13)[rewards.PET] == "egg")
+    check("still an egg at 14", rewards.worn(14)[rewards.PET] == "egg")
+    check("hatched at 15", rewards.worn(15)[rewards.PET] == "hatch")
+    check("grown at 19", rewards.worn(19)[rewards.PET] == "grown")
+    check("no mini hat before it hatches",
+          rewards.PETKIT not in rewards.worn(15))
+    check("mini keeps its crown", rewards.worn(24)[rewards.PETKIT] == "petcrown")
+
+    check("next after 0 is level 1", rewards.next_reward(0)[0] == 1)
+    check("next after 4 is level 5", rewards.next_reward(4)[0] == 5)
+    check("nothing left at the top",
+          rewards.next_reward(rewards.MAX_LEVEL) is None)
+    check("levels past the ladder are fine",
+          rewards.next_reward(rewards.MAX_LEVEL + 5) is None)
+    check("worn is stable past the top",
+          rewards.worn(rewards.MAX_LEVEL + 5) == kit)
+
+    check("at() finds the exact level", rewards.at(3)[3] == "GLASSES")
+    check("at() is empty off the ladder", rewards.at(99) is None)
+
+
+def test_level_up():
+    print("levelling up")
+    micropython_shims()
+    from buddy import rewards
+
+    tmp = tempfile.mkdtemp()
+    try:
+        app = make_app(tmp)
+        check("no banner to begin with", app.reward_banner() is None)
+
+        app.handle({"running": 1, "tokens": 10_000})       # latches
+        app.handle({"running": 1, "tokens": 60_000})       # +50,000: level 1
+        check("levelled up", app.store.level() == 1)
+        app.tick()
+        banner = app.reward_banner()
+        check("the unlock is on the banner", banner and banner[0] == 1, banner)
+        check("it names the reward", banner[3] == "SPROUT", banner)
+        check("the pet is wearing it",
+              rewards.worn(app.store.level())[rewards.HEAD] == "sprout")
+    finally:
+        shutil.rmtree(tmp)
+
+
 def test_about():
     print("about page")
     micropython_shims()
@@ -598,6 +678,14 @@ def test_render():
                     d.calls = 0
                     ui.render(app)
                     drew_all = drew_all and d.calls > 0
+            # ...and again wearing every level's kit.
+            from buddy.rewards import MAX_LEVEL
+            ui.screen = HOME
+            for lvl in range(MAX_LEVEL + 2):
+                app.store.data["tokens"] = lvl * 50_000
+                d.calls = 0
+                ui.render(app)
+                drew_all = drew_all and d.calls > 0
             check("every screen and mood draws at %dpx" % size, drew_all)
 
             # The prompt screen and the transfer overlay too.
@@ -783,7 +871,8 @@ _ALL_MOODS = (state.SLEEP, state.IDLE, state.BUSY, state.JUGGLE,
               state.THINK, state.MUNCH, state.WAVE, state.SULK)
 
 for test in (test_line_reader, test_encoding, test_sanitising, test_state,
-             test_store, test_xfer, test_ui, test_moods, test_about,
+             test_store, test_xfer, test_rewards, test_ui, test_moods,
+             test_level_up, test_about,
              test_render, test_repaint, test_fit, test_fit_proportional):
     test()
 

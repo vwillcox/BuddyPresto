@@ -72,6 +72,9 @@ class FakeApp:
     def prompt_active(self):
         return self.state.has_prompt()
 
+    def reward_banner(self):
+        return None
+
     def xfer_label(self):
         return "bufo"
 
@@ -79,9 +82,9 @@ class FakeApp:
         pass
 
 
-def scene(name, screen, snapshot, t=0.0, mood=None, connected=True):
+def scene(name, screen, snapshot, t=0.0, mood=None, connected=True, level=0):
     return {"name": name, "screen": screen, "snapshot": snapshot, "t": t,
-            "mood": mood, "connected": connected}
+            "mood": mood, "connected": connected, "level": level}
 
 
 SCENES = [
@@ -105,6 +108,8 @@ SCENES = [
                                    "10:35 npm install"]}),
     scene("stats", STATS, {"total": 1, "running": 0, "tokens_today": 31200}),
     scene("about", ABOUT, {"total": 1, "running": 0}, t=1.7),
+    scene("level 24", HOME, {"total": 2, "running": 1, "msg": "with the mini",
+                             "tokens_today": 61000}, t=3.1, level=24),
 ]
 
 MOODS = (SLEEP, IDLE, BUSY, JUGGLE, ATTENTION, CELEBRATE, HEART,
@@ -116,6 +121,8 @@ def render_scene(shim_factory, sc, font):
     d = Display(shim)
     pens = theme.Pens(d)
     app = FakeApp(t=sc["t"], connected=sc["connected"])
+    if sc.get("level"):
+        app.store.data["tokens"] = sc["level"] * 50_000
     if sc["snapshot"]:
         app.state.apply_snapshot(sc["snapshot"])
     if sc["mood"]:

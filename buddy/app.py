@@ -10,7 +10,9 @@ import gc
 import time
 
 from .bridge import Bridge
-from .config import MUNCH_EVERY_MS, MUNCH_TOKENS, SNAPPY_REPLY_S
+from . import rewards
+from .config import (MUNCH_EVERY_MS, MUNCH_TOKENS, REWARD_BANNER_MS,
+                    SNAPPY_REPLY_S)
 from .protocol import ack, permission
 from .state import CELEBRATE, DIZZY, MUNCH, SULK, THINK, WAVE, BuddyState
 from .state import HEART as MOOD_HEART
@@ -40,6 +42,8 @@ class BuddyApp:
         self._asleep_since = _now_ms()
         self._xfer_name = ""
         self._last_munch = 0
+        self.reward = None          # freshly unlocked, for the banner
+        self._reward_until = 0
 
         if self.sound:
             self.sound.enable(self.store.data["sound"])
@@ -217,6 +221,17 @@ class BuddyApp:
         if self.store.poll_level_up():
             self.state.flash(CELEBRATE)
             self._play("levelup")
+            # Hold the unlock on screen a little longer than the fireworks,
+            # so you can read what you got.
+            self.reward = rewards.at(self.store.level())
+            self._reward_until = _now_ms() + REWARD_BANNER_MS
+
+    def reward_banner(self):
+        """The reward just unlocked, while it's still worth showing."""
+        if self.reward and time.ticks_diff(_now_ms(), self._reward_until) < 0:
+            return self.reward
+        self.reward = None
+        return None
 
         if self.lights:
             self.lights.update(self.state.mood(), self.clock_s())
