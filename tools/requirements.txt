@@ -1,0 +1,5 @@
+# Python packages for the desktop-side tools in this folder. The code that
+# runs on the Presto uses only the MicroPython firmware's built-in modules.
+bleak     # fake_desktop.py
+Pillow    # preview.py
+mpremote  # deploy.sh, bench_log.py, level_page.py
